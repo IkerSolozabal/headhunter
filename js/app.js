@@ -340,8 +340,10 @@ function tagsHtml(it) {
     else if (r?.status === "ok") {
       const d = r.data;
       const chainTitle = (d.chain || []).map((h) => `${h.status ?? "—"} ${h.url}${h.note ? ` (${h.note})` : ""}`).join("\n");
-      if (d.hops) t.push(`<span class="tag redir" title="${esc(chainTitle)}">${d.hops} redirección${d.hops > 1 ? "es" : ""}</span>`);
-      else if (!d.isHop) t.push(`<span class="tag dim" title="${esc(chainTitle)}">Sin redirección${d.chain?.[0]?.status ? ` · ${d.chain[0].status}` : ""}</span>`);
+      const st = d.chain?.[d.chain.length - 1]?.status;
+      if (d.hops) t.push(`<span class="tag redir" title="${esc(chainTitle)}">${d.hops} ${d.hops > 1 ? "redirecciones" : "redirección"}</span>`);
+      else if (!d.isHop && st >= 400) t.push(`<span class="tag err" title="${esc(chainTitle)}">${st === 530 ? "No resuelve" : "Error"} · ${st}</span>`);
+      else if (!d.isHop) t.push(`<span class="tag dim" title="${esc(chainTitle)}">Sin redirección${st ? ` · ${st}` : ""}</span>`);
       const note = d.chain?.[d.chain.length - 1]?.note;
       if (note) t.push(`<span class="tag err">${esc(note)}</span>`);
     }
