@@ -1,5 +1,7 @@
 // Extracción y clasificación de IOC a partir de un mensaje parseado (ver eml.js).
 
+import { unwrapUrl } from "./unwrap.js";
+
 export const CATEGORIES = [
   { id: "ip", label: "Direcciones IP", color: "#22d3ee", icon: "ip" },
   { id: "domain", label: "Dominios", color: "#a855f7", icon: "globe" },
@@ -226,16 +228,24 @@ class Collector {
     this.addHost(host, source);
   }
 
-  addUrl(raw, source) {
+  addUrl(raw, source, meta, depth = 0) {
     let url = cleanUrl(raw);
     if (!url) return;
     let parsed;
     try { parsed = new URL(url); } catch { return; }
     if (!/^(https?|ftp|ftps|wss?):$/i.test(parsed.protocol)) return;
     if (!parsed.hostname) return;
-    this.add("url", url, source);
+    const item = this.add("url", url, source, meta);
     const host = parsed.hostname.replace(/^\[|\]$/g, "");
     this.addHost(host, source);
+    // URLs envueltas (SafeLinks, Proofpoint, ?url=…): la URL real también es un IOC.
+    if (depth < 4) {
+      for (const inner of unwrapUrl(url)) {
+        const child = this.addUrl(inner, `Desenvuelta de ${host}`, { tags: ["Desenvuelta"], wrappedBy: url }, depth + 1);
+        if (child) item.meta.unwrapped = [...new Set([...(item.meta.unwrapped || []), child.value])];
+      }
+    }
+    return item;
   }
 
   list() { return [...this.map.values()]; }
@@ -445,6 +455,15 @@ export function extractIocs(parsed, extra = {}) {
     }
   }
 
+  const items = c.list();
+  for (const it of items) it.sources = [...it.sources];
+  return items;
+}
+
+/** IOC derivados de una URL suelta (la URL, su host, dominio, IP y URLs envueltas). */
+export function iocsFromUrl(url, source, meta) {
+  const c = new Collector();
+  c.addUrl(url, source, meta);
   const items = c.list();
   for (const it of items) it.sources = [...it.sources];
   return items;
