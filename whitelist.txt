@@ -2,7 +2,8 @@
 # Los IOC que coincidan se muestran deshabilitados y nunca se copian.
 # Una regla por línea. # para comentarios.
 #
-#   google.com            dominio + subdominios y URLs de esos hosts (no emails)
+#   google.com            dominio + subdominios (ni URLs ni emails)
+#   google.com +url       además, las URLs de esos hosts
 #   @empresa.com          todos los emails de ese dominio
 #   8.8.8.8               IP exacta
 #   10.0.0.0/8            rango CIDR (IPv4 o IPv6)

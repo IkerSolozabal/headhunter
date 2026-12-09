@@ -40,10 +40,11 @@ Formato, una regla por línea (`#` para comentarios):
 
 | Regla | Cubre |
 |---|---|
-| `google.com` o `*.google.com` | Ese dominio, sus subdominios y las URLs de esos hosts. **No** cubre emails, para no ocultar cuentas del atacante en Gmail, Outlook… |
+| `google.com` o `*.google.com` | Ese dominio y sus subdominios (hostnames). **No** cubre URLs ni emails: los atacantes alojan phishing en `storage.googleapis.com`, Firebase, SharePoint… y usan cuentas de Gmail u Outlook. |
+| `google.com +url` | Lo anterior y, además, las URLs de esos hosts. |
 | `@empresa.com` | Todos los emails de ese dominio (y subdominios). |
 | `alguien@empresa.com` | Ese email. |
-| `8.8.8.8` / `10.0.0.0/8` / `2001:db8::/32` | IP exacta o rango CIDR (también IPs dentro de URLs). |
+| `8.8.8.8` / `10.0.0.0/8` / `2001:db8::/32` | IP exacta o rango CIDR. Con `+url`, también URLs con esas IPs. |
 | `https://empresa.com/` | URLs que empiezan por ese prefijo. |
 | hash MD5/SHA1/SHA256 | Ese hash. |
 | `/^Microsoft Outlook/i` | Expresión regular sobre el valor del IOC. |

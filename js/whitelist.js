@@ -1,10 +1,11 @@
 // Lista blanca: IOC que se muestran deshabilitados y nunca se copian.
 //
 // Formato (una regla por línea, # para comentarios):
-//   google.com            dominio: el propio dominio, sus subdominios y URLs de esos hosts (no emails)
+//   google.com            dominio: el propio dominio y sus subdominios (ni URLs ni emails)
 //   *.google.com          igual que la anterior (el *. es opcional)
+//   google.com +url       además, las URLs de esos hosts
 //   @empresa.com          todos los emails de ese dominio (y subdominios)
-//   8.8.8.8               IP exacta
+//   8.8.8.8               IP exacta (10.0.0.0/8 +url: también URLs con esas IPs)
 //   10.0.0.0/8            rango CIDR (IPv4 o IPv6)
 //   alguien@empresa.com   email exacto
 //   https://empresa.com/  prefijo de URL
@@ -67,7 +68,15 @@ const HOST_RE = /^(?:\*\.)?(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0
 const HASH_RE = /^(?:[a-f0-9]{32}|[a-f0-9]{40}|[a-f0-9]{64})$/i;
 
 function parseRule(line, origin) {
-  const raw = line.trim();
+  const full = line.trim();
+  const flag = /\s+\+url$/i.exec(full);
+  const raw = flag ? full.slice(0, flag.index).trim() : full;
+  const r = parseRuleBody(raw, origin);
+  if (r) { r.raw = full; r.urls = !!flag; }
+  return r;
+}
+
+function parseRuleBody(raw, origin) {
   const re = /^\/(.+)\/([a-z]*)$/.exec(raw);
   if (re) {
     try { return { type: "regex", raw, origin, re: new RegExp(re[1], re[2].replace(/g/g, "")) }; }
@@ -112,9 +121,10 @@ function ruleMatches(r, it) {
     case "urlprefix": return it.cat === "url" && v.startsWith(r.value);
     case "domain":
       if (it.cat === "domain" || it.cat === "hostname") return underDomain(v, r.value);
-      // Los emails NO se cubren con una regla de dominio (gmail.com no debe ocultar
-      // la cuenta del atacante en Gmail): para eso está la regla @dominio.
-      if (it.cat === "url") return underDomain(hostOfUrl(it.value), r.value);
+      // Ni emails ni URLs se cubren por defecto: gmail.com no debe ocultar la cuenta del
+      // atacante en Gmail, ni googleapis.com el phishing alojado en storage.googleapis.com.
+      // Para emails está @dominio; para URLs, el sufijo +url.
+      if (it.cat === "url") return r.urls && underDomain(hostOfUrl(it.value), r.value);
       if (it.cat === "other" && /^<[^>]+@[^>]+>$/.test(v)) return underDomain(v.slice(v.lastIndexOf("@") + 1, -1), r.value);
       return false;
     case "emaildomain":
@@ -122,7 +132,7 @@ function ruleMatches(r, it) {
     case "cidr": {
       let ip = null;
       if (it.cat === "ip") ip = ipToBigInt(it.value);
-      else if (it.cat === "url") ip = ipToBigInt(hostOfUrl(it.value));
+      else if (it.cat === "url" && r.urls) ip = ipToBigInt(hostOfUrl(it.value));
       return !!ip && ip.v === r.v && (ip.n & r.mask) === r.net;
     }
     default: return false;
