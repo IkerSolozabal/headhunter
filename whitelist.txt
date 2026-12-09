@@ -21,3 +21,8 @@ schemas.openxmlformats.org
 purl.org
 xmlns.com
 ogp.me
+
+# Google (cubre subdominios: mx.google.com, storage.googleapis.com…)
+google.com
+googleapis.com
+gmail.com
