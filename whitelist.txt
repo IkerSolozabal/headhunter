@@ -1,0 +1,23 @@
+# Lista blanca de headhunter
+# Los IOC que coincidan se muestran deshabilitados y nunca se copian.
+# Una regla por línea. # para comentarios.
+#
+#   google.com            dominio + subdominios y URLs de esos hosts (no emails)
+#   @empresa.com          todos los emails de ese dominio
+#   8.8.8.8               IP exacta
+#   10.0.0.0/8            rango CIDR (IPv4 o IPv6)
+#   alguien@empresa.com   email exacto
+#   https://empresa.com/  prefijo de URL
+#   <hash>                hash exacto
+#   /regex/i              expresión regular sobre el valor
+#   texto                 coincidencia exacta (p. ej. un X-Mailer)
+#
+# Además, cada navegador puede tener su lista blanca local (⚙ Ajustes).
+
+# Espacios de nombres XML/HTML que aparecen en casi cualquier correo HTML
+w3.org
+schemas.microsoft.com
+schemas.openxmlformats.org
+purl.org
+xmlns.com
+ogp.me

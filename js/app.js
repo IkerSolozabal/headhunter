@@ -1,7 +1,9 @@
 import { parseEml } from "./eml.js";
-import { extractIocs, summarize, CATEGORIES, defang } from "./ioc.js";
+import { extractIocs, summarize, CATEGORIES, defang, iocsFromUrl } from "./ioc.js";
 import { hashAll } from "./hash.js";
 import * as ipinfo from "./ipinfo.js";
+import * as wl from "./whitelist.js";
+import * as redirects from "./redirects.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -25,10 +27,63 @@ const state = {
   query: "",
   publicOnly: true,
   defang: false,
+  hideWl: false,
   enrich: new Map(), // ip -> {status: 'loading'|'ok'|'err', data, error}
+  redir: new Map(),  // url -> {status: 'loading'|'ok'|'err', data, error}
   rows: new Map(),   // key -> <li>
+  wlRules: [],
+  wlSiteText: "",
 };
 const keyOf = (it) => `${it.cat}|${it.value}`;
+const selectable = (it) => !it.wl;
+
+// ------------------------------------------------------------------ lista blanca
+
+const wlReady = wl.fetchSiteText().then((t) => { state.wlSiteText = t; rebuildRules(); });
+
+function rebuildRules() {
+  state.wlRules = [...wl.parseRules(state.wlSiteText, "site"), ...wl.parseRules(wl.getLocalText(), "local")];
+  applyWhitelist();
+}
+
+function applyWhitelist() {
+  for (const it of state.items) {
+    it.wl = wl.matchRule(state.wlRules, it);
+    if (it.wl) state.selected.delete(keyOf(it));
+  }
+}
+
+function addLocalRule(rule) {
+  const text = wl.getLocalText();
+  const lines = text.split(/\r?\n/).map((l) => l.trim());
+  if (!lines.includes(rule)) wl.setLocalText((text.trimEnd() ? text.trimEnd() + "\n" : "") + rule + "\n");
+  rebuildRules();
+  render();
+  toast(`Añadido a tu lista blanca local: ${rule}`, "ok");
+}
+
+function removeLocalRule(rule) {
+  const kept = wl.getLocalText().split(/\r?\n/).filter((l) => l.trim() !== rule);
+  wl.setLocalText(kept.join("\n"));
+  rebuildRules();
+  render();
+  toast(`Quitado de tu lista blanca local: ${rule}`, "ok");
+}
+
+/** Añade IOC nuevos (p. ej. destinos de redirecciones) sin duplicar. */
+function mergeItems(newItems) {
+  const index = new Map(state.items.map((i) => [keyOf(i), i]));
+  for (const n of newItems) {
+    const ex = index.get(keyOf(n));
+    if (ex) {
+      ex.sources = [...new Set([...ex.sources, ...n.sources])];
+      continue;
+    }
+    n.wl = wl.matchRule(state.wlRules, n);
+    state.items.push(n);
+    index.set(keyOf(n), n);
+  }
+}
 
 // ------------------------------------------------------------------ carga de archivos
 
@@ -96,9 +151,12 @@ async function analyze(bytes, fileName) {
     ...parsed.attachments.map(async (a) => attachmentHashes.set(a, await hashAll(a.bytes))),
   ]);
 
+  await wlReady;
   state.items = extractIocs(parsed, { fileName, fileHashes, attachmentHashes });
   state.selected.clear();
   state.enrich.clear();
+  state.redir.clear();
+  applyWhitelist();
   state.cat = "all";
   state.query = "";
   $("#searchInput").value = "";
@@ -110,6 +168,7 @@ async function analyze(bytes, fileName) {
   window.scrollTo({ top: 0, behavior: "smooth" });
 
   if (ipinfo.getAuto()) enrichIps();
+  if (redirects.getAuto()) resolveRedirects();
 }
 
 // ------------------------------------------------------------------ resumen
@@ -179,6 +238,7 @@ function visibleItems() {
   const q = state.query.toLowerCase();
   return state.items.filter((it) => {
     if (state.publicOnly && it.cat === "ip" && it.meta.scope) return false;
+    if (state.hideWl && it.wl) return false;
     if (state.cat !== "all" && it.cat !== state.cat) return false;
     if (q) {
       const e = state.enrich.get(it.value)?.data;
@@ -190,7 +250,7 @@ function visibleItems() {
 }
 
 function renderChips() {
-  const base = state.items.filter((it) => !(state.publicOnly && it.cat === "ip" && it.meta.scope));
+  const base = state.items.filter((it) => !(state.publicOnly && it.cat === "ip" && it.meta.scope) && !(state.hideWl && it.wl));
   const chips = [{ id: "all", label: "Todos", n: base.length }]
     .concat(CATEGORIES.map((c) => ({ id: c.id, label: c.label.split(" (")[0], n: base.filter((i) => i.cat === c.id).length })).filter((c) => c.n));
   $("#chips").innerHTML = chips.map((c) =>
@@ -223,6 +283,7 @@ function render() {
         <span class="group-count">${list.length}</span>
         <span class="spacer"></span>
         ${cat.id === "ip" ? `<button class="mini-btn" data-act="enrich" type="button">Consultar IPinfo</button>` : ""}
+        ${cat.id === "url" ? `<button class="mini-btn" data-act="redirects" type="button">Seguir redirecciones</button>` : ""}
         <button class="mini-btn" data-act="copy-group" type="button">Copiar grupo</button>
       </header>
       <ul class="ioc-list"></ul>`;
@@ -237,11 +298,11 @@ function render() {
 function renderRow(it) {
   const li = document.createElement("li");
   const k = keyOf(it);
-  li.className = "ioc" + (state.selected.has(k) ? " sel" : "");
+  li.className = "ioc" + (state.selected.has(k) ? " sel" : "") + (it.wl ? " wl" : "");
   li.dataset.key = k;
   li.innerHTML = `
-    <input type="checkbox" class="check" ${state.selected.has(k) ? "checked" : ""} aria-label="Seleccionar ${esc(it.value)}">
-    <div class="val">${it.cat === "hash" ? `<span class="hash-kind">${esc(it.meta.kind)}</span>` : ""}${esc(it.value)}<small>${esc(subtitle(it))}</small></div>
+    <input type="checkbox" class="check" ${state.selected.has(k) ? "checked" : ""} ${it.wl ? "disabled" : ""} aria-label="Seleccionar ${esc(it.value)}">
+    <div class="val">${it.cat === "hash" ? `<span class="hash-kind">${esc(it.meta.kind)}</span>` : ""}${esc(it.value)}<small>${esc(subtitle(it))}</small><span class="chain-slot">${chainHtml(it)}</span></div>
     <div class="tags">${tagsHtml(it)}</div>`;
   state.rows.set(k, li);
   return li;
@@ -256,9 +317,35 @@ function subtitle(it) {
 }
 
 
+function chainHtml(it) {
+  if (it.cat !== "url") return "";
+  const r = state.redir.get(it.value);
+  if (r?.status !== "ok" || !r.data.hops) return "";
+  const last = r.data.chain[r.data.chain.length - 1];
+  return `<span class="chain">↪ ${esc(r.data.final)}${last?.status ? ` (${last.status})` : ""}</span>`;
+}
+
 function tagsHtml(it) {
   const t = [];
+  if (it.wl) {
+    const origin = it.wl.origin === "local" ? "lista local" : "whitelist.txt";
+    t.push(`<span class="tag wl" title="Regla: ${esc(it.wl.raw)} (${origin})">Lista blanca</span>`);
+  }
   if (it.meta.tags) t.push(...it.meta.tags.map((x) => `<span class="tag">${esc(x)}</span>`));
+  if (it.meta.unwrapped?.length) t.push(`<span class="tag redir" title="${esc(it.meta.unwrapped.join("\n"))}">Contiene otra URL</span>`);
+  if (it.cat === "url") {
+    const r = state.redir.get(it.value);
+    if (r?.status === "loading") t.push(`<span class="tag loading">Resolviendo…</span>`);
+    else if (r?.status === "err") t.push(`<span class="tag err" title="${esc(r.error)}">Redirección: ${esc(r.error)}</span>`);
+    else if (r?.status === "ok") {
+      const d = r.data;
+      const chainTitle = (d.chain || []).map((h) => `${h.status ?? "—"} ${h.url}${h.note ? ` (${h.note})` : ""}`).join("\n");
+      if (d.hops) t.push(`<span class="tag redir" title="${esc(chainTitle)}">${d.hops} redirección${d.hops > 1 ? "es" : ""}</span>`);
+      else if (!d.isHop) t.push(`<span class="tag dim" title="${esc(chainTitle)}">Sin redirección${d.chain?.[0]?.status ? ` · ${d.chain[0].status}` : ""}</span>`);
+      const note = d.chain?.[d.chain.length - 1]?.note;
+      if (note) t.push(`<span class="tag err">${esc(note)}</span>`);
+    }
+  }
   if (it.cat === "ip") {
     if (it.meta.hop) t.push(`<span class="tag">Salto #${it.meta.hop}</span>`);
     if (it.meta.version === 6) t.push(`<span class="tag">IPv6</span>`);
@@ -274,28 +361,46 @@ function tagsHtml(it) {
       if (d.bogon) t.push(`<span class="tag priv">Bogon</span>`);
     }
   }
+  if (!it.wl) {
+    t.push(`<button class="row-act" type="button" data-act="wl-add" title="Añadir «${esc(wl.suggestRule(it))}» a tu lista blanca local">+ Lista blanca</button>`);
+  } else if (it.wl.origin === "local") {
+    t.push(`<button class="row-act" type="button" data-act="wl-del" title="Quitar la regla «${esc(it.wl.raw)}» de tu lista local">Quitar de lista blanca</button>`);
+  }
   return t.join("");
 }
 
 function refreshRow(it) {
   const li = state.rows.get(keyOf(it));
-  if (li) $(".tags", li).innerHTML = tagsHtml(it);
+  if (!li) return;
+  $(".tags", li).innerHTML = tagsHtml(it);
+  $(".chain-slot", li).innerHTML = chainHtml(it);
 }
 
 // ------------------------------------------------------------------ selección
 
+const itemByKey = (k) => state.items.find((i) => keyOf(i) === k);
+
 $("#groups").addEventListener("click", (e) => {
+  const act = e.target.closest(".row-act");
+  if (act) {
+    const it = itemByKey(act.closest(".ioc").dataset.key);
+    if (!it) return;
+    if (act.dataset.act === "wl-add") addLocalRule(wl.suggestRule(it));
+    if (act.dataset.act === "wl-del") removeLocalRule(it.wl.raw);
+    return;
+  }
   const btn = e.target.closest(".mini-btn");
   if (btn) {
     const cat = btn.closest(".group").dataset.cat;
     if (btn.dataset.act === "enrich") enrichIps(true);
-    if (btn.dataset.act === "copy-group") copyItems(visibleItems().filter((i) => i.cat === cat));
+    if (btn.dataset.act === "redirects") resolveRedirects(true);
+    if (btn.dataset.act === "copy-group") copyItems(visibleItems().filter((i) => i.cat === cat && selectable(i)));
     return;
   }
   const gc = e.target.closest(".group-check");
   if (gc) {
     const cat = gc.closest(".group").dataset.cat;
-    const list = visibleItems().filter((i) => i.cat === cat);
+    const list = visibleItems().filter((i) => i.cat === cat && selectable(i));
     for (const it of list) gc.checked ? state.selected.add(keyOf(it)) : state.selected.delete(keyOf(it));
     for (const it of list) paintRow(keyOf(it));
     syncGroupChecks();
@@ -303,7 +408,7 @@ $("#groups").addEventListener("click", (e) => {
     return;
   }
   const li = e.target.closest(".ioc");
-  if (!li) return;
+  if (!li || li.classList.contains("wl")) return;
   if (window.getSelection()?.toString() && !e.target.matches(".check")) return; // permite seleccionar texto
   const k = li.dataset.key;
   state.selected.has(k) ? state.selected.delete(k) : state.selected.add(k);
@@ -323,16 +428,17 @@ function paintRow(k) {
 function syncGroupChecks() {
   const vis = visibleItems();
   for (const sec of document.querySelectorAll(".group")) {
-    const list = vis.filter((i) => i.cat === sec.dataset.cat);
+    const list = vis.filter((i) => i.cat === sec.dataset.cat && selectable(i));
     const n = list.filter((i) => state.selected.has(keyOf(i))).length;
     const gc = $(".group-check", sec);
+    gc.disabled = list.length === 0;
     gc.checked = n > 0 && n === list.length;
     gc.indeterminate = n > 0 && n < list.length;
   }
 }
 
 function selectedVisible() {
-  return visibleItems().filter((i) => state.selected.has(keyOf(i)));
+  return visibleItems().filter((i) => selectable(i) && state.selected.has(keyOf(i)));
 }
 
 function updateSelbar() {
@@ -343,7 +449,7 @@ function updateSelbar() {
 }
 
 $("#selectAllBtn").addEventListener("click", () => {
-  for (const it of visibleItems()) state.selected.add(keyOf(it));
+  for (const it of visibleItems()) if (selectable(it)) state.selected.add(keyOf(it));
   render();
 });
 $("#selectNoneBtn").addEventListener("click", () => {
@@ -365,10 +471,12 @@ $("#searchInput").addEventListener("input", (e) => {
 });
 $("#defangToggle").addEventListener("change", (e) => { state.defang = e.target.checked; });
 $("#publicOnlyToggle").addEventListener("change", (e) => { state.publicOnly = e.target.checked; render(); });
+$("#hideWlToggle").addEventListener("change", (e) => { state.hideWl = e.target.checked; render(); });
 
 // ------------------------------------------------------------------ portapapeles
 
 async function copyItems(items) {
+  items = items.filter(selectable); // la lista blanca nunca se copia
   if (!items.length) return toast("No hay nada que copiar", "bad");
   const order = new Map(CATEGORIES.map((c, i) => [c.id, i]));
   const text = [...items]
@@ -414,12 +522,51 @@ async function enrichIps(manual = false) {
   }
 }
 
+// ------------------------------------------------------------------ redirecciones
+
+async function resolveRedirects(manual = false) {
+  const urls = state.items.filter((i) => i.cat === "url" && !i.wl && !state.redir.has(i.value)).map((i) => i.value);
+  if (!urls.length) return manual && toast("No hay URLs nuevas que resolver");
+  if (!redirects.getEndpoint()) {
+    if (manual) openSettings();
+    return toast("Configura la URL del resolvedor de redirecciones (⚙)", "bad");
+  }
+  for (const u of urls) state.redir.set(u, { status: "loading" });
+  urls.forEach((u) => refreshRow(itemByKey(`url|${u}`) || { cat: "url", value: u }));
+
+  let added = 0;
+  const fatal = await redirects.resolveMany(urls, (url, data, err) => {
+    state.redir.set(url, err ? { status: "err", error: err.message } : { status: "ok", data });
+    if (data?.hops) {
+      let fromHost = "";
+      try { fromHost = new URL(url).hostname; } catch { /* */ }
+      const hops = data.chain.slice(1).filter((h) => h.url && /^https?:/i.test(h.url));
+      for (const h of hops) {
+        const before = state.items.length;
+        mergeItems(iocsFromUrl(h.url, `Redirección desde ${fromHost}`, { tags: ["Redirección"], redirectFrom: url }));
+        added += state.items.length - before;
+        if (!state.redir.has(h.url)) state.redir.set(h.url, { status: "ok", data: { hops: 0, isHop: true, chain: [h] } });
+      }
+    }
+    const it = itemByKey(`url|${url}`);
+    if (it) refreshRow(it);
+  });
+  render();
+  if (fatal) toast(fatal.message, "bad");
+  else toast(added ? `Redirecciones resueltas: ${added} IOC nuevos` : "Redirecciones resueltas: sin IOC nuevos", "ok");
+}
+
 // ------------------------------------------------------------------ ajustes
 
 const dlg = $("#settingsDialog");
 function openSettings() {
   $("#tokenInput").value = ipinfo.getToken();
   $("#autoEnrichToggle").checked = ipinfo.getAuto();
+  $("#redirEndpointInput").value = redirects.getEndpoint();
+  $("#autoRedirToggle").checked = redirects.getAuto();
+  $("#wlLocalInput").value = wl.getLocalText();
+  const n = wl.parseRules(state.wlSiteText, "site").length;
+  $("#wlSiteInfo").textContent = `${n} regla${n === 1 ? "" : "s"}`;
   dlg.showModal();
 }
 $("#settingsBtn").addEventListener("click", openSettings);
@@ -428,6 +575,13 @@ dlg.addEventListener("close", () => {
   const had = ipinfo.getToken();
   ipinfo.setToken($("#tokenInput").value);
   ipinfo.setAuto($("#autoEnrichToggle").checked);
+  redirects.setEndpoint($("#redirEndpointInput").value);
+  redirects.setAuto($("#autoRedirToggle").checked);
+  if ($("#wlLocalInput").value !== wl.getLocalText()) {
+    wl.setLocalText($("#wlLocalInput").value);
+    rebuildRules();
+    if (state.items.length) render();
+  }
   $("#settingsBtn").classList.toggle("attn", !ipinfo.getToken());
   toast("Ajustes guardados", "ok");
   if (ipinfo.getToken() && (ipinfo.getToken() !== had || [...state.enrich.values()].some((e) => e.status === "err"))) {

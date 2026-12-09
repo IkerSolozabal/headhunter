@@ -75,6 +75,11 @@
             <span class="switch-track"><span class="switch-thumb"></span></span>
             Solo IPs públicas
           </label>
+          <label class="switch" title="Ocultar los IOC que están en la lista blanca">
+            <input type="checkbox" id="hideWlToggle">
+            <span class="switch-track"><span class="switch-thumb"></span></span>
+            Ocultar lista blanca
+          </label>
         </div>
       </div>
 
@@ -96,7 +101,8 @@
 
   <dialog class="modal" id="settingsDialog">
     <form method="dialog" class="modal-body" id="settingsForm">
-      <h2>Enriquecimiento de IPs</h2>
+      <h2>Ajustes</h2>
+      <h3>Enriquecimiento de IPs</h3>
       <p>Las IPs públicas se consultan en <a href="https://ipinfo.io/" target="_blank" rel="noopener">IPinfo Lite</a> para mostrar ASN, organización y país. El token se guarda solo en este navegador.</p>
       <label class="field">
         <span>Token de IPinfo</span>
@@ -107,9 +113,28 @@
         <span class="switch-track"><span class="switch-thumb"></span></span>
         Consultar automáticamente al analizar
       </label>
+
+      <h3>Seguir redirecciones</h3>
+      <p>Las URLs se resuelven con un Worker de Cloudflare propio (carpeta <code>worker/</code> del repo). Visitar una URL maliciosa puede avisar al atacante de que el correo se está analizando.</p>
+      <label class="field">
+        <span>URL del resolvedor</span>
+        <input type="url" id="redirEndpointInput" placeholder="https://redirects.example.com/" autocomplete="off" spellcheck="false">
+      </label>
+      <label class="switch">
+        <input type="checkbox" id="autoRedirToggle">
+        <span class="switch-track"><span class="switch-thumb"></span></span>
+        Resolver automáticamente al analizar
+      </label>
+
+      <h3>Lista blanca local</h3>
+      <p>Se suma a <a href="whitelist.txt" target="_blank" rel="noopener">whitelist.txt</a> del sitio (<span id="wlSiteInfo">0 reglas</span>). Una regla por línea: dominio, <code>@dominio</code> (emails), IP, CIDR, email, prefijo de URL, hash o <code>/regex/</code>.</p>
+      <label class="field">
+        <span>Reglas de este navegador</span>
+        <textarea id="wlLocalInput" rows="6" spellcheck="false" placeholder="# ejemplo&#10;miempresa.com&#10;10.0.0.0/8"></textarea>
+      </label>
       <div class="modal-actions">
         <button class="ghost-btn" value="cancel" type="submit" formnovalidate>Cancelar</button>
-        <button class="ghost-btn danger" id="clearCacheBtn" type="button">Vaciar caché</button>
+        <button class="ghost-btn danger" id="clearCacheBtn" type="button">Vaciar caché IPinfo</button>
         <button class="primary-btn" value="save" type="submit">Guardar</button>
       </div>
     </form>

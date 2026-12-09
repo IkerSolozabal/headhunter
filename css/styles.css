@@ -257,6 +257,22 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .tag.loading { color: var(--faint); animation: pulse 1.2s ease-in-out infinite; }
 .tag.err { color: var(--red); border-color: rgba(248,113,113,.3); }
 @keyframes pulse { 50% { opacity: .4; } }
+.tag.wl { color: var(--green); border-color: rgba(52,211,153,.3); }
+.tag.redir { color: var(--pink); border-color: rgba(244,114,182,.35); }
+.tag.dim { color: var(--faint); }
+.ioc.wl { cursor: default; opacity: .45; }
+.ioc.wl:hover { background: none; opacity: .7; }
+.ioc.wl .val { text-decoration: line-through; text-decoration-color: rgba(255,255,255,.25); }
+.ioc .check:disabled { cursor: not-allowed; opacity: .35; }
+.row-act {
+  font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 6px; white-space: nowrap;
+  background: none; border: 1px dashed var(--line-hi); color: var(--faint);
+  opacity: 0; transition: opacity .15s, color .15s, border-color .15s;
+}
+.ioc:hover .row-act, .row-act:focus-visible { opacity: 1; }
+.row-act:hover { color: var(--green); border-color: rgba(52,211,153,.5); }
+@media (hover: none) { .row-act { opacity: 1; } }
+.ioc .val .chain { display: block; margin-top: 3px; font-family: var(--mono); font-size: 11.5px; color: var(--pink); word-break: break-all; }
 .hash-kind { font-family: var(--mono); font-size: 10.5px; font-weight: 700; color: var(--c); margin-right: 8px; }
 
 .check {
@@ -294,8 +310,15 @@ button { font: inherit; color: inherit; cursor: pointer; }
   background: var(--panel-solid); width: min(520px, calc(100vw - 32px)); box-shadow: var(--shadow);
 }
 .modal::backdrop { background: rgba(0,0,0,.6); backdrop-filter: blur(4px); }
-.modal-body { padding: 24px; display: grid; gap: 16px; }
+.modal { max-height: calc(100vh - 32px); }
+.modal-body { padding: 24px; display: grid; gap: 14px; }
 .modal h2 { margin: 0; font-size: 20px; letter-spacing: -0.02em; }
+.modal h3 { margin: 10px 0 0; font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--cyan); }
+.field textarea {
+  padding: 10px 12px; border-radius: 10px; background: rgba(0,0,0,.3); resize: vertical;
+  border: 1px solid var(--line); color: var(--text); font: 13px/1.5 var(--mono); outline: none;
+}
+.field textarea:focus { border-color: rgba(34,211,238,.5); box-shadow: 0 0 0 3px rgba(34,211,238,.12); }
 .modal p { margin: 0; color: var(--muted); font-size: 14px; }
 .field { display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
 .field input {
