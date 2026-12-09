@@ -1,0 +1,13 @@
+name = "headhunter-redirects"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+# Publica el Worker en un subdominio de una zona tuya de Cloudflare.
+# Wrangler crea el registro DNS y el certificado al desplegar.
+routes = [
+  { pattern = "redirects.sogra.es", custom_domain = true }
+]
+
+[vars]
+# Orígenes (separados por comas) a los que se permite usar el Worker desde el navegador.
+ALLOWED_ORIGINS = "https://eml.sogra.es,https://ikersolozabal.github.io,http://127.0.0.1:5173,http://localhost:5173"
