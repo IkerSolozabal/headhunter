@@ -31,3 +31,8 @@ gmail.com
 # Motordisc
 motordisc.com
 motordisc.es
+
+imgur.com +url
+i.imgur.com +url
+oraclecloud.com
+ikersolozabal4@gmail.com
